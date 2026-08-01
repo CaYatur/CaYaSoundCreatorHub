@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="CaYa Sound Creator Hub - kolay kullanımlı çok katmanlı müzik oluşturucu" />
+    <title>CaYa Sound Creator Hub</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="logo">C</span>
+          <div>
+            <p class="eyebrow">CaYa Studio</p>
+            <h1>Sound Creator Hub</h1>
+          </div>
+        </div>
+
+        <div class="transport" aria-label="Oynatma kontrolleri">
+          <button id="playButton" class="play-button">▶ Oynat</button>
+          <button id="stopButton" class="icon-button" title="Durdur">■</button>
+          <div class="tempo-control">
+            <button id="tempoDownButton" class="mini-button" aria-label="Tempoyu azalt">−</button>
+            <label><span>Tempo</span><input id="tempoInput" type="number" min="40" max="240" value="120" /></label>
+            <button id="tempoUpButton" class="mini-button" aria-label="Tempoyu artır">＋</button>
+          </div>
+          <button id="loopButton" class="toggle-button active" aria-pressed="true">↻ Döngü</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="quick-guide" aria-label="Hızlı kullanım">
+          <strong>3 adımda müzik yap:</strong>
+          <span><b>1</b> Katman seç</span>
+          <span><b>2</b> Karelere tıkla</span>
+          <span><b>3</b> Oynat</span>
+          <button id="demoButton">✨ Örnek melodi</button>
+        </section>
+
+        <section class="workspace">
+          <aside class="panel layers-panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">Sesler</p>
+                <h2>Katmanlar</h2>
+              </div>
+              <span id="layerCount" class="badge">0</span>
+            </div>
+
+            <button id="addLayerButton" class="add-layer-button">＋ Yeni katman</button>
+            <div id="layerList" class="layer-list"></div>
+
+            <details class="project-menu">
+              <summary>Proje seçenekleri</summary>
+              <p id="saveStatus">Değişiklikler otomatik kaydedilir.</p>
+              <button id="clearButton" class="danger ghost-button">Tümünü temizle</button>
+            </details>
+          </aside>
+
+          <section class="panel editor-panel">
+            <div id="emptyState" class="empty-state">
+              <strong>Bir katman ekleyerek başla.</strong>
+              <button id="emptyAddLayerButton" class="play-button">＋ İlk katmanı oluştur</button>
+            </div>
+
+            <div id="editorContent" hidden>
+              <div class="editor-toolbar">
+                <div class="layer-identity">
+                  <span id="activeLayerColor" class="active-layer-color"></span>
+                  <input id="layerNameInput" class="layer-name-input" type="text" maxlength="32" aria-label="Katman adı" />
+                </div>
+
+                <label class="compact-field">
+                  <span>Enstrüman</span>
+                  <select id="instrumentInput">
+                    <option value="softKeys">Yumuşak Tuşlar</option>
+                    <option value="crystal">Kristal</option>
+                    <option value="subBass">Sub Bas</option>
+                    <option value="retroLead">Retro Lead</option>
+                    <option value="pluck">Pluck</option>
+                    <option value="warmPad">Sıcak Pad</option>
+                    <option value="organ">Organ</option>
+                    <option value="bell">Çan</option>
+                    <option value="chip">8-bit Chip</option>
+                    <option value="brightLead">Parlak Lead</option>
+                    <option value="hollow">Boşluklu Synth</option>
+                    <option value="deepBass">Derin Bas</option>
+                  </select>
+                </label>
+
+                <button id="deleteLayerButton" class="danger icon-button" title="Katmanı sil">🗑</button>
+              </div>
+
+              <section class="brush-bar" aria-label="Nota ayarları">
+                <div class="brush-group">
+                  <span>Nota uzunluğu</span>
+                  <div id="durationButtons" class="segmented-control">
+                    <button data-duration="0.25">Kısa</button>
+                    <button data-duration="0.5" class="active">Orta</button>
+                    <button data-duration="1">Uzun</button>
+                    <button data-duration="2">Çok uzun</button>
+                  </div>
+                </div>
+
+                <div class="brush-group">
+                  <span>Sönümleme</span>
+                  <div id="decayButtons" class="segmented-control">
+                    <button data-decay="0.08">Kısa</button>
+                    <button data-decay="0.35" class="active">Normal</button>
+                    <button data-decay="1.1">Uzun</button>
+                  </div>
+                </div>
+              </section>
+
+              <div class="grid-heading">
+                <div>
+                  <h2>Melodi alanı</h2>
+                  <p>Bir kareye tıkla; tekrar tıklarsan nota silinir.</p>
+                </div>
+                <div class="grid-actions">
+                  <div id="lengthButtons" class="segmented-control" aria-label="Melodi uzunluğu">
+                    <button data-steps="16" class="active">16 adım</button>
+                    <button data-steps="32">32 adım</button>
+                    <button data-steps="64">64 adım</button>
+                  </div>
+                  <div class="custom-step-control">
+                    <input id="customStepInput" type="number" min="4" max="128" step="1" value="16" aria-label="Özel adım sayısı" />
+                    <button id="applyCustomStepButton">Uygula</button>
+                  </div>
+                  <button id="clearLayerButton" class="ghost-button">Katmanı temizle</button>
+                </div>
+              </div>
+
+              <div class="piano-roll-wrap">
+                <div id="stepHeader" class="step-header"></div>
+                <div id="pianoRoll" class="piano-roll" aria-label="16 adımlı nota düzenleyici"></div>
+              </div>
+
+              <details class="advanced-panel">
+                <summary>Gelişmiş ses tasarımı</summary>
+                <div class="advanced-controls">
+                  <label>Ses seviyesi <input id="volumeInput" type="range" min="0" max="1" step="0.01" value="0.7" /></label>
+                  <label>Stereo konumu <input id="panInput" type="range" min="-1" max="1" step="0.01" value="0" /></label>
+                  <label>Attack <input id="attackInput" type="range" min="0.005" max="2" step="0.005" value="0.02" /></label>
+                  <label>Filtre frekansı <input id="filterInput" type="range" min="120" max="12000" step="10" value="7000" /></label>
+                  <label>Rezonans <input id="resonanceInput" type="range" min="0" max="20" step="0.1" value="1" /></label>
+                  <label>Detune <input id="detuneInput" type="range" min="-100" max="100" step="1" value="0" /></label>
+                  <label>Oktav
+                    <select id="octaveInput">
+                      <option value="-2">-2</option>
+                      <option value="-1">-1</option>
+                      <option value="0" selected>0</option>
+                      <option value="1">+1</option>
+                      <option value="2">+2</option>
+                    </select>
+                  </label>
+                  <label>Dalga formu
+                    <select id="waveformInput">
+                      <option value="sine">Sine</option>
+                      <option value="triangle">Triangle</option>
+                      <option value="square">Square</option>
+                      <option value="sawtooth">Sawtooth</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <template id="layerTemplate">
+      <button class="layer-card">
+        <span class="layer-color"></span>
+        <span class="layer-copy"><strong></strong><small></small></span>
+        <span class="layer-note-count"></span>
+      </button>
+    </template>
+
+    <script src="app.js"></script>
+  </body>
+</html>
