@@ -117,3 +117,19 @@ summary { cursor: pointer; color: #b7bfd8; }
   .grid-heading { align-items: flex-start; flex-direction: column; }
   .advanced-controls { grid-template-columns: 1fr; }
 }
+
+.transport-slider { display: grid; grid-template-columns: auto minmax(80px, 120px) 38px; align-items: center; gap: .45rem; color: #aab3cc; font-size: .72rem; }
+.transport-slider input { width: 100%; }
+.transport-slider output { color: #eef1ff; text-align: right; font-variant-numeric: tabular-nums; }
+.layer-toolbar-actions, .project-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.project-actions { margin-top: .7rem; }
+.project-actions > * { flex: 1 1 100%; text-align: center; }
+.file-button { cursor: pointer; }
+.file-button input { display: none; }
+button:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+.layer-card:has(+ *) { position: relative; }
+
+@media (max-width: 700px) {
+  .transport-slider { width: 100%; grid-template-columns: 52px 1fr 42px; }
+  .layer-toolbar-actions { width: 100%; }
+}

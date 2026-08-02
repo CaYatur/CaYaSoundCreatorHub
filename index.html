@@ -21,11 +21,15 @@
         <div class="transport" aria-label="Oynatma kontrolleri">
           <button id="playButton" class="play-button">▶ Oynat</button>
           <button id="stopButton" class="icon-button" title="Durdur">■</button>
+          <button id="undoButton" class="icon-button" title="Geri al (Ctrl+Z)" aria-label="Geri al">↶</button>
+          <button id="redoButton" class="icon-button" title="Yinele (Ctrl+Y)" aria-label="Yinele">↷</button>
           <div class="tempo-control">
             <button id="tempoDownButton" class="mini-button" aria-label="Tempoyu azalt">−</button>
             <label><span>Tempo</span><input id="tempoInput" type="number" min="40" max="240" value="120" /></label>
             <button id="tempoUpButton" class="mini-button" aria-label="Tempoyu artır">＋</button>
           </div>
+          <label class="transport-slider"><span>Swing</span><input id="swingInput" type="range" min="0" max="0.65" step="0.01" value="0" /><output id="swingValue">0%</output></label>
+          <label class="transport-slider"><span>Master</span><input id="masterVolumeInput" type="range" min="0" max="1" step="0.01" value="0.82" /><output id="masterVolumeValue">82%</output></label>
           <button id="loopButton" class="toggle-button active" aria-pressed="true">↻ Döngü</button>
         </div>
       </header>
@@ -55,7 +59,11 @@
             <details class="project-menu">
               <summary>Proje seçenekleri</summary>
               <p id="saveStatus">Değişiklikler otomatik kaydedilir.</p>
-              <button id="clearButton" class="danger ghost-button">Tümünü temizle</button>
+              <div class="project-actions">
+                <button id="exportButton" class="ghost-button">Projeyi dışa aktar</button>
+                <label class="ghost-button file-button">Projeyi içe aktar<input id="importInput" type="file" accept="application/json,.json" /></label>
+                <button id="clearButton" class="danger ghost-button">Tümünü temizle</button>
+              </div>
             </details>
           </aside>
 
@@ -90,7 +98,12 @@
                   </select>
                 </label>
 
-                <button id="deleteLayerButton" class="danger icon-button" title="Katmanı sil">🗑</button>
+                <div class="layer-toolbar-actions">
+                  <button id="muteLayerButton" class="toggle-button" aria-pressed="false">Sessiz</button>
+                  <button id="soloLayerButton" class="toggle-button" aria-pressed="false">Solo</button>
+                  <button id="duplicateLayerButton" class="icon-button" title="Katmanı kopyala">⧉</button>
+                  <button id="deleteLayerButton" class="danger icon-button" title="Katmanı sil">🗑</button>
+                </div>
               </div>
 
               <section class="brush-bar" aria-label="Nota ayarları">
@@ -129,6 +142,9 @@
                     <input id="customStepInput" type="number" min="4" max="128" step="1" value="16" aria-label="Özel adım sayısı" />
                     <button id="applyCustomStepButton">Uygula</button>
                   </div>
+                  <button id="randomizeButton" class="ghost-button">Rastgele desen</button>
+                  <button id="shiftLeftButton" class="icon-button" title="Deseni sola kaydır">←</button>
+                  <button id="shiftRightButton" class="icon-button" title="Deseni sağa kaydır">→</button>
                   <button id="clearLayerButton" class="ghost-button">Katmanı temizle</button>
                 </div>
               </div>

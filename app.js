@@ -2,11 +2,20 @@ const state = {
   layers: [],
   activeLayerId: null,
   audioContext: null,
-  scheduledNodes: [],
+  masterGainNode: null,
+  activeVoices: [],
+  schedulerTimer: null,
   loopTimer: null,
-  playheadTimer: null,
+  playheadTimers: [],
+  currentStep: 0,
+  nextStepTime: 0,
   isPlaying: false,
   stepCount: 16,
+  swing: 0,
+  masterVolume: 0.82,
+  history: [],
+  future: [],
+  isRestoringHistory: false,
 };
 
 const pitches = ["C5", "B4", "A4", "G4", "F4", "E4", "D4", "C4"];
@@ -37,7 +46,13 @@ const $ = (id) => document.getElementById(id);
 const els = {
   playButton: $("playButton"),
   stopButton: $("stopButton"),
+  undoButton: $("undoButton"),
+  redoButton: $("redoButton"),
   tempoInput: $("tempoInput"),
+  swingInput: $("swingInput"),
+  swingValue: $("swingValue"),
+  masterVolumeInput: $("masterVolumeInput"),
+  masterVolumeValue: $("masterVolumeValue"),
   tempoDownButton: $("tempoDownButton"),
   tempoUpButton: $("tempoUpButton"),
   loopButton: $("loopButton"),
@@ -52,6 +67,14 @@ const els = {
   editorContent: $("editorContent"),
   activeLayerColor: $("activeLayerColor"),
   deleteLayerButton: $("deleteLayerButton"),
+  duplicateLayerButton: $("duplicateLayerButton"),
+  muteLayerButton: $("muteLayerButton"),
+  soloLayerButton: $("soloLayerButton"),
+  randomizeButton: $("randomizeButton"),
+  shiftLeftButton: $("shiftLeftButton"),
+  shiftRightButton: $("shiftRightButton"),
+  exportButton: $("exportButton"),
+  importInput: $("importInput"),
   layerNameInput: $("layerNameInput"),
   instrumentInput: $("instrumentInput"),
   volumeInput: $("volumeInput"),
@@ -81,7 +104,74 @@ function getActiveLayer() {
   return state.layers.find((layer) => layer.id === state.activeLayerId) || null;
 }
 
+function projectSnapshot() {
+  return JSON.stringify({
+    layers: state.layers,
+    activeLayerId: state.activeLayerId,
+    stepCount: state.stepCount,
+    tempo: clampTempo(Number(els.tempoInput.value)),
+    loop: els.loopButton.classList.contains("active"),
+    swing: state.swing,
+    masterVolume: state.masterVolume,
+  });
+}
+
+function recordHistory() {
+  if (state.isRestoringHistory) return;
+  state.history.push(projectSnapshot());
+  if (state.history.length > 60) state.history.shift();
+  state.future = [];
+  updateHistoryButtons();
+}
+
+function restoreSnapshot(snapshot) {
+  const project = JSON.parse(snapshot);
+  state.isRestoringHistory = true;
+  stop();
+  state.layers = project.layers || [];
+  state.activeLayerId = project.activeLayerId || state.layers[0]?.id || null;
+  state.stepCount = project.stepCount || 16;
+  state.swing = Number(project.swing || 0);
+  state.masterVolume = Number(project.masterVolume ?? 0.82);
+  els.tempoInput.value = String(clampTempo(Number(project.tempo)));
+  els.loopButton.classList.toggle("active", project.loop !== false);
+  els.loopButton.setAttribute("aria-pressed", String(project.loop !== false));
+  syncTransportControls();
+  persist();
+  render();
+  state.isRestoringHistory = false;
+}
+
+function undo() {
+  const snapshot = state.history.pop();
+  if (!snapshot) return;
+  state.future.push(projectSnapshot());
+  restoreSnapshot(snapshot);
+  updateHistoryButtons();
+}
+
+function redo() {
+  const snapshot = state.future.pop();
+  if (!snapshot) return;
+  state.history.push(projectSnapshot());
+  restoreSnapshot(snapshot);
+  updateHistoryButtons();
+}
+
+function updateHistoryButtons() {
+  els.undoButton.disabled = state.history.length === 0;
+  els.redoButton.disabled = state.future.length === 0;
+}
+
+function syncTransportControls() {
+  els.swingInput.value = String(state.swing);
+  els.swingValue.textContent = `${Math.round(state.swing * 100)}%`;
+  els.masterVolumeInput.value = String(state.masterVolume);
+  els.masterVolumeValue.textContent = `${Math.round(state.masterVolume * 100)}%`;
+}
+
 function createLayer(options = {}) {
+  if (!options.skipHistory) recordHistory();
   const index = state.layers.length;
   const instrument = options.instrument || ["softKeys", "crystal", "subBass", "retroLead"][index % 4];
   const preset = instrumentPresets[instrument] || instrumentPresets.softKeys;
@@ -100,6 +190,8 @@ function createLayer(options = {}) {
     octave: options.octave ?? preset.octave,
     waveform: options.waveform || preset.waveform,
     color: options.color || colors[index % colors.length],
+    muted: options.muted ?? false,
+    solo: options.solo ?? false,
     notes: options.notes || [],
   };
   state.layers.push(layer);
@@ -111,6 +203,7 @@ function createLayer(options = {}) {
 
 function deleteLayer() {
   if (!state.activeLayerId) return;
+  recordHistory();
   stop();
   state.layers = state.layers.filter((layer) => layer.id !== state.activeLayerId);
   state.activeLayerId = state.layers[0]?.id || null;
@@ -121,6 +214,7 @@ function deleteLayer() {
 function toggleNote(pitch, step) {
   const layer = getActiveLayer();
   if (!layer) return;
+  recordHistory();
 
   const existing = layer.notes.find((note) => note.pitch === pitch && note.start === step);
   if (existing) {
@@ -144,6 +238,7 @@ function updateLayer(field, value) {
   const layer = getActiveLayer();
   if (!layer) return;
   layer[field] = value;
+  refreshActiveAudio();
   persist();
   renderLayers();
 }
@@ -162,14 +257,90 @@ function applyInstrumentPreset(name) {
     detune: preset.detune,
     octave: preset.octave,
   });
+  refreshActiveAudio();
   persist();
   render();
   previewNote(layer, "C4");
 }
 
+function duplicateActiveLayer() {
+  const layer = getActiveLayer();
+  if (!layer) return;
+  recordHistory();
+  createLayer({
+    ...JSON.parse(JSON.stringify(layer)),
+    skipHistory: true,
+    name: `${layer.name} Kopya`,
+    color: colors[state.layers.length % colors.length],
+    notes: layer.notes.map((note) => ({ ...note, id: uid("note") })),
+  });
+}
+
+function toggleLayerFlag(field) {
+  const layer = getActiveLayer();
+  if (!layer) return;
+  recordHistory();
+  layer[field] = !layer[field];
+  refreshActiveAudio();
+  persist();
+  render();
+}
+
+function randomizePattern() {
+  const layer = getActiveLayer();
+  if (!layer) return;
+  recordHistory();
+  layer.notes = [];
+  for (let step = 0; step < state.stepCount; step += 1) {
+    if (Math.random() < 0.28) {
+      layer.notes.push({ id: uid("note"), pitch: pitches[Math.floor(Math.random() * pitches.length)], start: step, velocity: 0.65 + Math.random() * 0.3 });
+    }
+  }
+  persist();
+  renderGrid();
+  renderLayers();
+}
+
+function shiftPattern(amount) {
+  const layer = getActiveLayer();
+  if (!layer || !layer.notes.length) return;
+  recordHistory();
+  layer.notes.forEach((note) => {
+    note.start = (note.start + amount + state.stepCount) % state.stepCount;
+  });
+  persist();
+  renderGrid();
+}
+
+function exportProject() {
+  const blob = new Blob([projectSnapshot()], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `caya-proje-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+async function importProject(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const project = JSON.parse(text);
+    if (!Array.isArray(project.layers)) throw new Error("Geçersiz proje");
+    recordHistory();
+    restoreSnapshot(JSON.stringify(project));
+    els.saveStatus.textContent = "Proje içe aktarıldı ✓";
+  } catch {
+    els.saveStatus.textContent = "Proje dosyası okunamadı.";
+  } finally {
+    els.importInput.value = "";
+  }
+}
+
 function render() {
   renderLayers();
   renderEditor();
+  updateHistoryButtons();
 }
 
 function renderLayers() {
@@ -209,6 +380,10 @@ function renderEditor() {
   els.detuneInput.value = String(layer.detune ?? 0);
   els.octaveInput.value = String(layer.octave ?? 0);
   els.waveformInput.value = layer.waveform || "triangle";
+  els.muteLayerButton.classList.toggle("active", Boolean(layer.muted));
+  els.muteLayerButton.setAttribute("aria-pressed", String(Boolean(layer.muted)));
+  els.soloLayerButton.classList.toggle("active", Boolean(layer.solo));
+  els.soloLayerButton.setAttribute("aria-pressed", String(Boolean(layer.solo)));
   setSelectedButton(els.durationButtons, "duration", layer.noteDuration ?? 0.5);
   setSelectedButton(els.decayButtons, "decay", layer.decay ?? 0.35);
   els.customStepInput.value = String(state.stepCount);
@@ -291,8 +466,20 @@ function getAudioContext() {
   return state.audioContext;
 }
 
-function scheduleNote(context, destination, layer, note, startAt, stepSeconds) {
-  const noteStart = startAt + note.start * stepSeconds;
+function ensureMasterGain(context) {
+  if (!state.masterGainNode) {
+    state.masterGainNode = context.createGain();
+    state.masterGainNode.connect(context.destination);
+  }
+  state.masterGainNode.gain.setTargetAtTime(state.masterVolume, context.currentTime, 0.01);
+  return state.masterGainNode;
+}
+
+function removeVoice(voice) {
+  state.activeVoices = state.activeVoices.filter((item) => item !== voice);
+}
+
+function scheduleNote(context, destination, layer, note, noteStart, stepSeconds) {
   const noteSeconds = Math.max(0.05, (layer.noteDuration ?? 0.5) * stepSeconds * 2);
   const decay = layer.decay ?? 0.35;
   const attack = Math.max(0.005, Math.min(layer.attack ?? 0.03, noteSeconds));
@@ -301,9 +488,10 @@ function scheduleNote(context, destination, layer, note, startAt, stepSeconds) {
   const gain = context.createGain();
   const filter = context.createBiquadFilter();
   const panner = typeof context.createStereoPanner === "function" ? context.createStereoPanner() : null;
+  const voice = { oscillator, gain, filter, panner, layerId: layer.id, velocity: note.velocity };
 
   oscillator.type = layer.waveform || instrumentPresets[layer.instrument]?.waveform || "triangle";
-  oscillator.frequency.setValueAtTime(pitchToFrequency(note.pitch) * 2 ** (Number(layer.octave || 0)), noteStart);
+  oscillator.frequency.setValueAtTime(pitchToFrequency(note.pitch) * 2 ** Number(layer.octave || 0), noteStart);
   oscillator.detune.setValueAtTime(Number(layer.detune || 0), noteStart);
   filter.type = "lowpass";
   filter.frequency.setValueAtTime(Number(layer.filter || 5200), noteStart);
@@ -323,18 +511,82 @@ function scheduleNote(context, destination, layer, note, startAt, stepSeconds) {
     gain.connect(destination);
   }
 
+  oscillator.addEventListener("ended", () => removeVoice(voice), { once: true });
   oscillator.start(noteStart);
   oscillator.stop(stopAt + 0.02);
-  state.scheduledNodes.push(oscillator);
+  state.activeVoices.push(voice);
+}
+
+function refreshActiveAudio() {
+  const context = state.audioContext;
+  if (!context) return;
+  const now = context.currentTime;
+  if (state.masterGainNode) state.masterGainNode.gain.setTargetAtTime(state.masterVolume, now, 0.01);
+  const hasSolo = state.layers.some((layer) => layer.solo);
+  state.activeVoices.forEach((voice) => {
+    const layer = state.layers.find((item) => item.id === voice.layerId);
+    if (!layer) return;
+    const audible = !layer.muted && (!hasSolo || layer.solo);
+    voice.oscillator.type = layer.waveform || "triangle";
+    voice.oscillator.detune.setTargetAtTime(Number(layer.detune || 0), now, 0.01);
+    voice.filter.frequency.setTargetAtTime(Number(layer.filter || 5200), now, 0.01);
+    voice.filter.Q.setTargetAtTime(Number(layer.resonance || 0), now, 0.01);
+    if (voice.panner) voice.panner.pan.setTargetAtTime(Number(layer.pan || 0), now, 0.01);
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setTargetAtTime(audible ? Math.max(0.0001, layer.volume * voice.velocity) : 0.0001, now, 0.015);
+  });
+}
+
+function scheduleStep(step, when) {
+  const context = state.audioContext;
+  if (!context || !state.masterGainNode) return;
+  const stepSeconds = 60 / clampTempo(Number(els.tempoInput.value)) / 2;
+  const hasSolo = state.layers.some((layer) => layer.solo);
+  state.layers
+    .filter((layer) => !layer.muted && (!hasSolo || layer.solo))
+    .forEach((layer) => {
+      layer.notes
+        .filter((note) => note.start === step)
+        .forEach((note) => scheduleNote(context, state.masterGainNode, layer, note, when, stepSeconds));
+    });
+
+  const delay = Math.max(0, (when - context.currentTime) * 1000);
+  const timer = window.setTimeout(() => {
+    if (state.isPlaying) highlightStep(step);
+    state.playheadTimers = state.playheadTimers.filter((item) => item !== timer);
+  }, delay);
+  state.playheadTimers.push(timer);
+}
+
+function schedulerTick() {
+  if (!state.isPlaying || !state.audioContext) return;
+  const lookAheadSeconds = 0.08;
+  while (state.nextStepTime < state.audioContext.currentTime + lookAheadSeconds) {
+    scheduleStep(state.currentStep, state.nextStepTime);
+    const baseStep = 60 / clampTempo(Number(els.tempoInput.value)) / 2;
+    const swingFactor = state.currentStep % 2 === 0 ? state.swing : -state.swing;
+    state.nextStepTime += baseStep * (1 + swingFactor);
+    state.currentStep += 1;
+
+    if (state.currentStep >= state.stepCount) {
+      if (els.loopButton.classList.contains("active")) {
+        state.currentStep = 0;
+      } else {
+        const delay = Math.max(0, (state.nextStepTime - state.audioContext.currentTime) * 1000);
+        state.loopTimer = window.setTimeout(() => stop(), delay);
+        window.clearInterval(state.schedulerTimer);
+        state.schedulerTimer = null;
+        return;
+      }
+    }
+  }
 }
 
 async function previewNote(layer, pitch) {
   const context = getAudioContext();
   await context.resume();
-  const master = context.createGain();
-  master.gain.value = 0.75;
-  master.connect(context.destination);
-  scheduleNote(context, master, layer, { pitch, start: 0, velocity: 0.82 }, context.currentTime + 0.01, 0.25);
+  const master = ensureMasterGain(context);
+  scheduleNote(context, master, layer, { pitch, velocity: 0.82 }, context.currentTime + 0.01, 0.25);
 }
 
 async function play() {
@@ -343,39 +595,16 @@ async function play() {
 
   const context = getAudioContext();
   await context.resume();
-  const tempo = clampTempo(Number(els.tempoInput.value));
-  els.tempoInput.value = String(tempo);
+  els.tempoInput.value = String(clampTempo(Number(els.tempoInput.value)));
+  ensureMasterGain(context);
   persist();
 
-  const stepSeconds = 60 / tempo / 2;
-  const loopSeconds = state.stepCount * stepSeconds;
-  const startAt = context.currentTime + 0.06;
-  const master = context.createGain();
-  master.gain.value = 0.82;
-  master.connect(context.destination);
-
-  state.layers.forEach((layer) => {
-    layer.notes.forEach((note) => scheduleNote(context, master, layer, note, startAt, stepSeconds));
-  });
-
   state.isPlaying = true;
+  state.currentStep = 0;
+  state.nextStepTime = context.currentTime + 0.05;
   els.playButton.textContent = "▶ Yeniden";
-  animatePlayhead(stepSeconds);
-  state.loopTimer = window.setTimeout(() => {
-    if (!state.isPlaying) return;
-    if (els.loopButton.classList.contains("active")) play();
-    else stop();
-  }, loopSeconds * 1000);
-}
-
-function animatePlayhead(stepSeconds) {
-  let currentStep = 0;
-  clearPlayhead();
-  highlightStep(currentStep);
-  state.playheadTimer = window.setInterval(() => {
-    currentStep = (currentStep + 1) % state.stepCount;
-    highlightStep(currentStep);
-  }, stepSeconds * 1000);
+  schedulerTick();
+  state.schedulerTimer = window.setInterval(schedulerTick, 25);
 }
 
 function highlightStep(step) {
@@ -384,20 +613,22 @@ function highlightStep(step) {
 }
 
 function clearPlayhead() {
-  window.clearInterval(state.playheadTimer);
-  state.playheadTimer = null;
+  state.playheadTimers.forEach((timer) => window.clearTimeout(timer));
+  state.playheadTimers = [];
   document.querySelectorAll(".grid-cell.playing").forEach((cell) => cell.classList.remove("playing"));
 }
 
 function stop(resetButton = true) {
   state.isPlaying = false;
+  window.clearInterval(state.schedulerTimer);
   window.clearTimeout(state.loopTimer);
+  state.schedulerTimer = null;
   state.loopTimer = null;
   clearPlayhead();
-  state.scheduledNodes.forEach((node) => {
-    try { node.stop(); } catch { /* already stopped */ }
+  state.activeVoices.forEach((voice) => {
+    try { voice.oscillator.stop(); } catch { /* already stopped */ }
   });
-  state.scheduledNodes = [];
+  state.activeVoices = [];
   if (resetButton) els.playButton.textContent = "▶ Oynat";
 }
 
@@ -411,6 +642,7 @@ function changeTempo(amount) {
 }
 
 function setStepCount(value) {
+  recordHistory();
   state.stepCount = Math.min(128, Math.max(4, Math.round(Number(value) || 16)));
   els.customStepInput.value = String(state.stepCount);
   stop();
@@ -425,6 +657,8 @@ function persist() {
     tempo: clampTempo(Number(els.tempoInput.value)),
     loop: els.loopButton.classList.contains("active"),
     stepCount: state.stepCount,
+    swing: state.swing,
+    masterVolume: state.masterVolume,
   }));
   els.saveStatus.textContent = "Otomatik kaydedildi ✓";
   window.clearTimeout(persist.statusTimer);
@@ -465,6 +699,9 @@ function loadProject() {
       : state.layers[0]?.id || null;
     els.tempoInput.value = String(clampTempo(Number(project.tempo)));
     state.stepCount = Math.min(128, Math.max(4, Math.round(Number(project.stepCount) || 16)));
+    state.swing = Math.min(0.65, Math.max(0, Number(project.swing) || 0));
+    state.masterVolume = Math.min(1, Math.max(0, Number(project.masterVolume ?? 0.82)));
+    syncTransportControls();
     els.loopButton.classList.toggle("active", project.loop !== false);
     els.loopButton.setAttribute("aria-pressed", String(project.loop !== false));
     render();
@@ -475,6 +712,7 @@ function loadProject() {
 }
 
 function clearProject() {
+  recordHistory();
   stop();
   state.layers = [];
   state.activeLayerId = null;
@@ -485,6 +723,7 @@ function clearProject() {
 function clearActiveLayer() {
   const layer = getActiveLayer();
   if (!layer) return;
+  recordHistory();
   layer.notes = [];
   persist();
   renderGrid();
@@ -509,6 +748,38 @@ function loadDemo() {
 
 els.addLayerButton.addEventListener("click", () => createLayer());
 els.emptyAddLayerButton.addEventListener("click", () => createLayer());
+els.undoButton.addEventListener("click", undo);
+els.redoButton.addEventListener("click", redo);
+els.duplicateLayerButton.addEventListener("click", duplicateActiveLayer);
+els.muteLayerButton.addEventListener("click", () => toggleLayerFlag("muted"));
+els.soloLayerButton.addEventListener("click", () => toggleLayerFlag("solo"));
+els.randomizeButton.addEventListener("click", randomizePattern);
+els.shiftLeftButton.addEventListener("click", () => shiftPattern(-1));
+els.shiftRightButton.addEventListener("click", () => shiftPattern(1));
+els.exportButton.addEventListener("click", exportProject);
+els.importInput.addEventListener("change", (event) => importProject(event.target.files?.[0]));
+els.swingInput.addEventListener("input", (event) => {
+  state.swing = Number(event.target.value);
+  syncTransportControls();
+  persist();
+});
+els.masterVolumeInput.addEventListener("input", (event) => {
+  state.masterVolume = Number(event.target.value);
+  syncTransportControls();
+  refreshActiveAudio();
+  persist();
+});
+document.addEventListener("keydown", (event) => {
+  const modifier = event.ctrlKey || event.metaKey;
+  if (!modifier) return;
+  if (event.key.toLowerCase() === "z") {
+    event.preventDefault();
+    event.shiftKey ? redo() : undo();
+  } else if (event.key.toLowerCase() === "y") {
+    event.preventDefault();
+    redo();
+  }
+});
 els.deleteLayerButton.addEventListener("click", deleteLayer);
 els.clearLayerButton.addEventListener("click", clearActiveLayer);
 els.clearButton.addEventListener("click", clearProject);
